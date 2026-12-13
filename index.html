@@ -59,7 +59,7 @@
     import React, { useState, useMemo, useEffect, useRef } from 'react';
     import { createRoot } from 'react-dom/client';
     import { initializeApp } from 'firebase/app';
-    import { getFirestore, collection, doc, setDoc, onSnapshot, deleteDoc, addDoc, writeBatch } from 'firebase/firestore';
+    import { getFirestore, collection, doc, setDoc, onSnapshot, deleteDoc, addDoc, writeBatch, getDocs, query, limit } from 'firebase/firestore';
     import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
     import { 
       Calendar, Users, Clock, CheckCircle2, ChevronLeft, ChevronRight, 
@@ -223,6 +223,11 @@
         // 上傳完成前不讀雲端，避免雲端的不完整資料蓋掉電腦裡的班表。
         const migrateLocalToCloud = async () => {
           if (localStorage.getItem('tsn_cloud_portal_migrated')) return true;
+          // 雲端已經有班表（別台電腦上傳過），就不再上傳，避免舊電腦的舊資料蓋掉新班表
+          try {
+            const existing = await getDocs(query(p('shifts'), limit(1)));
+            if (!existing.empty) { localStorage.setItem('tsn_cloud_portal_migrated', 'cloud-already-has-data'); return true; }
+          } catch (err) { console.warn('無法檢查雲端，先使用本機資料', err); return false; }
           const L = (k) => { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { return []; } };
           const jobs = [];
           L('tsn_emp').forEach(x => x && x.id && jobs.push(['employees', x.id, x]));
