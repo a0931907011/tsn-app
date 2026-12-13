@@ -59,7 +59,7 @@
     import React, { useState, useMemo, useEffect, useRef } from 'react';
     import { createRoot } from 'react-dom/client';
     import { initializeApp } from 'firebase/app';
-    import { getFirestore, collection, doc, setDoc, onSnapshot, deleteDoc, addDoc } from 'firebase/firestore';
+    import { getFirestore, collection, doc, setDoc, onSnapshot, deleteDoc, addDoc, writeBatch } from 'firebase/firestore';
     import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
     import { 
       Calendar, Users, Clock, CheckCircle2, ChevronLeft, ChevronRight, 
@@ -69,12 +69,13 @@
     } from 'lucide-react';
 
     const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {
-      apiKey: "AIzaSyBY_L6oa0czZvDhvt55XSDGu9Ieu1OIhic",
-      authDomain: "planning-with-ai-b050b.firebaseapp.com",
-      projectId: "planning-with-ai-b050b",
-      storageBucket: "planning-with-ai-b050b.firebasestorage.app",
-      messagingSenderId: "45992279690",
-      appId: "1:45992279690:web:5b2881d834bb1c2b52b773"
+      // 與泰膳娘內網共用同一個雲端（tsn-portal），手機內網可即時看到排班
+      apiKey: "AIzaSyDvN7tb5j2gB8rWpDcRDDN2LYntqe7-lso",
+      authDomain: "tsn-portal-37189.firebaseapp.com",
+      projectId: "tsn-portal-37189",
+      storageBucket: "tsn-portal-37189.firebasestorage.app",
+      messagingSenderId: "329107362339",
+      appId: "1:329107362339:web:86b9eecac2c85af8235796"
     };
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
@@ -215,6 +216,34 @@
       useEffect(() => {
         if (!user) return; 
         const p = (n) => collection(db, 'artifacts', appId, 'public', 'data', n);
+        let cancelled = false;
+        let unsubs = [];
+
+        // 一次性搬移：第一次開新版時，把這台電腦裡的班表整份上傳到雲端，
+        // 上傳完成前不讀雲端，避免雲端的不完整資料蓋掉電腦裡的班表。
+        const migrateLocalToCloud = async () => {
+          if (localStorage.getItem('tsn_cloud_portal_migrated')) return true;
+          const L = (k) => { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { return []; } };
+          const jobs = [];
+          L('tsn_emp').forEach(x => x && x.id && jobs.push(['employees', x.id, x]));
+          L('tsn_shifts').forEach(x => x && jobs.push(['shifts', x.id || `${x.empId}_${x.key}`, x]));
+          L('tsn_events').forEach(x => x && jobs.push(['events', x.id || `event_${x.key}`, x]));
+          try {
+            for (let i = 0; i < jobs.length; i += 400) {
+              const b = writeBatch(db);
+              jobs.slice(i, i + 400).forEach(([c, id, d]) => b.set(doc(db, 'artifacts', appId, 'public', 'data', c, id), d));
+              await b.commit();
+            }
+            localStorage.setItem('tsn_cloud_portal_migrated', new Date().toISOString());
+            if (jobs.length) console.log(`已上傳 ${jobs.length} 筆資料到雲端`);
+            return true;
+          } catch (err) {
+            console.warn('上傳雲端失敗，先使用本機資料，下次開啟會再試一次', err);
+            return false;
+          }
+        };
+
+        const startCloudSync = () => {
         
         const unsubEmp = onSnapshot(p('employees'), s => { 
           if(s.docs.length > 0) { const d = s.docs.map(x => ({id: x.id, ...x.data()})); setEmployees(d); localStorage.setItem('tsn_emp', JSON.stringify(d)); } 
@@ -228,7 +257,11 @@
           if(s.docs.length > 0) { const d = s.docs.map(x => ({id: x.id, ...x.data()})); setEvents(d); localStorage.setItem('tsn_events', JSON.stringify(d)); } 
         }, err => {});
 
-        return () => { unsubEmp(); unsubShifts(); unsubEvents(); };
+        unsubs = [unsubEmp, unsubShifts, unsubEvents];
+        };
+
+        migrateLocalToCloud().then(ok => { if (ok && !cancelled) startCloudSync(); });
+        return () => { cancelled = true; unsubs.forEach(u => u()); };
       }, [user]);
 
       const fEmployees = useMemo(() => employees.filter(e => e.base === base || !e.base), [employees, base]);
