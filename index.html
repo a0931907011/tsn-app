@@ -284,7 +284,9 @@
       const [payCfg, setPayCfg] = useState({});
       useEffect(() => { if (!user) return; try { return onSnapshot(doc(db, 'tsn_config', 'pay'), (d) => setPayCfg(d.exists() ? d.data() : {}), () => {}); } catch (e) {} }, [user]);
       const isPT = (id) => PT_IDS.includes(id) || (employees.find(e => e.id === id) || {}).type === '時薪';
-      const wageOf = (id) => +((payCfg.wages || {})[id]) || +payCfg.wage || 196;
+      // 各人時薪（負責人 2026-12 提供的時薪人員薪資表）；tsn_config/pay.wages 可覆蓋
+      const WAGES = { POD2c9T00lWXiG7zfQg1: 205, emp_1787894751586: 200, qfMaFZwYBvBwEGCrNXBt: 201, cy4DqYgJawfpGafCNKdG: 196, j8SHaJ4lCP7niwQ1HXwm: 200, xg6mAbuqL4CKNs1j4WgB: 205, m0CbSbDDKdwscdmHtx6L: 200, emp_1793923812983: 200, QJ15Djx3X0671no27eQ0: 210, ulTfidsE9qjNuKO21qZM: 210 };
+      const wageOf = (id) => +((payCfg.wages || {})[id]) || WAGES[id] || +payCfg.wage || 196;
       const shiftHours = (s) => (!s || (s.leaveType && s.leaveType !== 'work')) ? 0 : [1, 2, 3].reduce((a, n) => {
         const st = s[`shift${n}Start`], en = s[`shift${n}End`]; if (!st || !en) return a;
         const [h1, m1] = st.split(':').map(Number), [h2, m2] = en.split(':').map(Number); const d = (h2 * 60 + m2) - (h1 * 60 + m1);
