@@ -278,6 +278,35 @@
       
       const showAlert = (message) => setDialog({ isOpen: true, type: 'alert', message, onConfirm: null });
       const showConfirm = (message, onConfirm) => setDialog({ isOpen: true, type: 'confirm', message, onConfirm });
+      // 兼職一個月薪資不得超過 26,000（老闆 2026-12-14）：排班時依「排班時數 × 時薪」估算並提醒
+      const PT_IDS = ['m0CbSbDDKdwscdmHtx6L', 'ulTfidsE9qjNuKO21qZM', 'xg6mAbuqL4CKNs1j4WgB', 'QJ15Djx3X0671no27eQ0', 'j8SHaJ4lCP7niwQ1HXwm', 'emp_1787894751586', 'cy4DqYgJawfpGafCNKdG', 'qfMaFZwYBvBwEGCrNXBt']; // 芬姐、阿妹、淽杺、雅柔、詩婷、慧雯、憬霖、鴻櫻
+      const PT_CAP = 26000;
+      const [payCfg, setPayCfg] = useState({});
+      useEffect(() => { if (!user) return; try { return onSnapshot(doc(db, 'tsn_config', 'pay'), (d) => setPayCfg(d.exists() ? d.data() : {}), () => {}); } catch (e) {} }, [user]);
+      const isPT = (id) => PT_IDS.includes(id) || (employees.find(e => e.id === id) || {}).type === '時薪';
+      const wageOf = (id) => +((payCfg.wages || {})[id]) || +payCfg.wage || 196;
+      const shiftHours = (s) => (!s || (s.leaveType && s.leaveType !== 'work')) ? 0 : [1, 2, 3].reduce((a, n) => {
+        const st = s[`shift${n}Start`], en = s[`shift${n}End`]; if (!st || !en) return a;
+        const [h1, m1] = st.split(':').map(Number), [h2, m2] = en.split(':').map(Number); const d = (h2 * 60 + m2) - (h1 * 60 + m1);
+        return a + (d > 0 ? d / 60 : 0);
+      }, 0);
+      // 算某人某月（含這次要存的班）的時數與薪資
+      const ptMonth = (empId, key, newShift) => {
+        const [y, m] = key.split('_'); const pre = `${y}_${m}_`;
+        let h = 0;
+        shifts.forEach(s => { if (s.empId === empId && s.key && s.key.startsWith(pre) && s.key !== key) h += shiftHours(s); });
+        h += shiftHours(newShift);
+        h = Math.round(h * 10) / 10;
+        return { h, pay: Math.round(h * wageOf(empId)), month: +m };
+      };
+      const saveShiftWithCheck = (s) => {
+        const go = () => { saveToCloudAndLocal('shift', `${s.empId}_${s.key}`, {...s, base}); setEShift(null); triggerToast(); };
+        if (!isPT(s.empId)) return go();
+        const r = ptMonth(s.empId, s.key, s), name = (employees.find(e => e.id === s.empId) || {}).name || '';
+        if (r.pay > PT_CAP) return showConfirm(`⚠️ 兼職薪資超過上限！\n${name} ${r.month} 月排班 ${r.h} 小時，約 $${r.pay.toLocaleString()}，超過兼職上限 $${PT_CAP.toLocaleString()}。\n\n確定還是要排這個班嗎？`, go);
+        go();
+        if (r.pay > PT_CAP * 0.85) showAlert(`提醒：${name} ${r.month} 月已排 ${r.h} 小時，約 $${r.pay.toLocaleString()}，快到兼職上限 $${PT_CAP.toLocaleString()}（還剩約 $${(PT_CAP - r.pay).toLocaleString()}）。`);
+      };
 
       const handleExportExcel = () => {
         let csv = '\uFEFF日期,星期,姓名,崗位,出勤狀態,地點段一,時間段一,地點段二,時間段二,地點段三,時間段三\n';
@@ -906,7 +935,7 @@
                       </>
                     )}
                   </div>
-                  <div className="p-6 bg-white"><button onClick={() => { saveToCloudAndLocal('shift', `${eShift.empId}_${eShift.key}`, {...eShift, base}); setEShift(null); triggerToast(); }} className="w-full py-6 bg-orange-600 text-white rounded-2xl text-2xl font-black shadow-lg hover:scale-[1.02] active:scale-95 transition-all">💾 儲存排班</button></div>
+                  <div className="p-6 bg-white">{isPT(eShift.empId) && (() => { const r = ptMonth(eShift.empId, eShift.key, eShift); const over = r.pay > PT_CAP, near = r.pay > PT_CAP * 0.85; return <div className={`mb-3 p-3 rounded-xl text-lg font-black ${over ? 'bg-red-100 text-red-700' : near ? 'bg-yellow-100 text-yellow-800' : 'bg-slate-100 text-slate-600'}`}>{over ? '⚠️ ' : ''}兼職 {r.month} 月含這班共 {r.h} 小時，約 ${r.pay.toLocaleString()}／上限 ${PT_CAP.toLocaleString()}{over ? '（超過！）' : near ? '（快到上限）' : ''}</div>; })()}<button onClick={() => saveShiftWithCheck(eShift)} className="w-full py-6 bg-orange-600 text-white rounded-2xl text-2xl font-black shadow-lg hover:scale-[1.02] active:scale-95 transition-all">💾 儲存排班</button></div>
                 </div>
               </div>
             )}
@@ -928,7 +957,7 @@
                <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 font-black">
                   <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl text-center animate-in zoom-in-95">
                      {dialog.type === 'alert' ? <AlertCircle className="mx-auto text-orange-500 mb-4" size={48} /> : <AlertCircle className="mx-auto text-blue-500 mb-4" size={48} />}
-                     <p className="text-2xl mb-8 text-slate-800">{dialog.message}</p>
+                     <p className="text-2xl mb-8 text-slate-800 whitespace-pre-line">{dialog.message}</p>
                      <div className="flex justify-center gap-4">
                         {dialog.type === 'confirm' && (
                            <button onClick={() => setDialog({ ...dialog, isOpen: false })} className="flex-1 py-4 bg-slate-200 text-slate-700 rounded-xl hover:bg-slate-300 text-xl">取消</button>
