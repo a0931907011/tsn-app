@@ -84,7 +84,7 @@
     const appId = 'tsn-v150-local-master';
     
     // 密碼只存「雜湊碼」，公開的程式碼看不到密碼本身（2026-12-31）。換密碼請找 Claude。
-    const PWD_HASH = { 'a35f3757dcecf5c65d758ea1aca7317fb4fc91071ebfc666d41af21ca954caa0': 'admin', '9b43ab363f4f853846a49fb421ff8cd3ded7072b927fc02009446bf4ecac11d6': 'scheduler', 'de76a2db4f2e3eb41f3d49c841c943e41baab4497fddd7793b4ae940a6627f90': 'partner' };
+    const PWD_HASH = { 'b8edfe0e6d20f3503fdb1f0806cf7516f026dbb50aaa6a537c61105b1776a98d': 'admin', '9b43ab363f4f853846a49fb421ff8cd3ded7072b927fc02009446bf4ecac11d6': 'scheduler', 'de76a2db4f2e3eb41f3d49c841c943e41baab4497fddd7793b4ae940a6627f90': 'partner' };
     const hashPwd = async (x) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tsn-salt:' + x)))).map(b => b.toString(16).padStart(2, '0')).join('');
 
     const getDayKey = (d) => { const dateObj = (d instanceof Date) ? d : new Date(d); return `${dateObj.getFullYear()}_${dateObj.getMonth() + 1}_${dateObj.getDate()}`; };
