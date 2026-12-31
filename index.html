@@ -83,8 +83,9 @@
 
     const appId = 'tsn-v150-local-master';
     
-    const PWD_ADMIN = "tsn168";
-    const PWD_STAFF = "40859555";
+    // 密碼只存「雜湊碼」，公開的程式碼看不到密碼本身（2026-12-31）。換密碼請找 Claude。
+    const PWD_HASH = { 'a35f3757dcecf5c65d758ea1aca7317fb4fc91071ebfc666d41af21ca954caa0': 'admin', '9b43ab363f4f853846a49fb421ff8cd3ded7072b927fc02009446bf4ecac11d6': 'scheduler', 'de76a2db4f2e3eb41f3d49c841c943e41baab4497fddd7793b4ae940a6627f90': 'partner' };
+    const hashPwd = async (x) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tsn-salt:' + x)))).map(b => b.toString(16).padStart(2, '0')).join('');
 
     const getDayKey = (d) => { const dateObj = (d instanceof Date) ? d : new Date(d); return `${dateObj.getFullYear()}_${dateObj.getMonth() + 1}_${dateObj.getDate()}`; };
     const timeToDecimal = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h + (m === 30 ? 0.5 : 0); };
@@ -141,8 +142,8 @@
       const handleLogin = async () => {
         setIsLoadingAuth(true);
         const pwd = document.getElementById('pwd-input').value;
-        if (pwd === PWD_ADMIN) setRole('admin');
-        else if (pwd === PWD_STAFF) setRole('partner');
+        const r = PWD_HASH[await hashPwd(pwd.trim())];
+        if (r) setRole(r);
         else setDialog({ isOpen: true, message: '密碼錯誤！請重新輸入' });
         setIsLoadingAuth(false);
       };
@@ -183,10 +184,10 @@
         </div>
       );
 
-      return <MainSystem user={user} isAdmin={role === 'admin'} onLogout={() => setRole('none')} />;
+      return <MainSystem user={user} isAdmin={role === 'admin' || role === 'scheduler'} isOwner={role === 'admin'} onLogout={() => setRole('none')} />;
     }
 
-    function MainSystem({ user, isAdmin, onLogout }) {
+    function MainSystem({ user, isAdmin, isOwner, onLogout }) {
       const [base, setBase] = useState(() => localStorage.getItem('tsn_base') || '0931907011');
       const { lsEmps, lsShifts, lsEvents } = useMemo(() => initializeLocalData(), []);
       
@@ -489,7 +490,7 @@
                 {isAdmin && (
                   <>
                     <button onClick={() => { setMHR(true); setHrForm({ id: null, name: '', type: '月薪', role: '主廚' }); }} className="p-2 bg-white border border-slate-200 text-orange-600 rounded-xl shadow-sm" title="人資庫"><Users2 size={22}/></button>
-                    <button onClick={() => setMBackup(true)} className="px-4 py-2 bg-white border border-slate-200 text-orange-600 rounded-xl shadow-sm transition-all flex items-center gap-2"><Shield size={20}/>備份</button>
+                    {isOwner && <button onClick={() => setMBackup(true)} className="px-4 py-2 bg-white border border-slate-200 text-orange-600 rounded-xl shadow-sm transition-all flex items-center gap-2"><Shield size={20}/>備份</button>}
                   </>
                 )}
                 <button onClick={onLogout} className="p-2 bg-red-50 text-red-600 rounded-xl shadow-sm ml-1"><LogOut size={22}/></button>
@@ -869,13 +870,13 @@
                       <input className="w-full border-2 p-3 mb-4 rounded-xl" placeholder="姓名" value={hrForm.name} onChange={e => setHrForm({...hrForm, name: e.target.value})} />
                       <select className="w-full border-2 p-3 mb-4 rounded-xl" value={hrForm.type} onChange={e => setHrForm({...hrForm, type: e.target.value})}><option>月薪</option><option>PT</option></select>
                       <select className="w-full border-2 p-3 mb-4 rounded-xl" value={hrForm.role} onChange={e => setHrForm({...hrForm, role: e.target.value})}><option>主廚</option><option>機動人員</option><option>櫃台</option><option>炸台</option><option>湯台</option></select>
-                      <button onClick={async () => { if(!hrForm.name) return; saveToCloudAndLocal('employee', hrForm.id || `emp_${Date.now()}`, { name: hrForm.name, type: hrForm.type, role: hrForm.role, base }); setHrForm({id:null, name:'', type:'月薪', role:'主廚'}); triggerToast(); }} className="w-full py-4 bg-orange-600 text-white rounded-xl text-xl">💾 儲存</button>
+                      <button onClick={async () => { if(!hrForm.name) return; if (hrForm.id && !isOwner) return; saveToCloudAndLocal('employee', hrForm.id || `emp_${Date.now()}`, { name: hrForm.name, type: hrForm.type, role: hrForm.role, base }); setHrForm({id:null, name:'', type:'月薪', role:'主廚'}); triggerToast(); }} className="w-full py-4 bg-orange-600 text-white rounded-xl text-xl">💾 儲存</button>
                     </div>
                     <div className="col-span-8 p-8 overflow-y-auto grid grid-cols-2 gap-4 content-start">
                       {fEmployees.map(e => (
                         <div key={e.id} className="p-5 border-2 rounded-2xl flex justify-between items-center shadow-sm">
                           <div><div className="text-xl font-black">{e.name} <span className="text-xs bg-blue-500 text-white px-2 py-1 rounded">{e.type}</span></div></div>
-                          <div className="flex gap-2"><button onClick={() => setHrForm({ id: e.id, name: e.name, type: e.type, role: e.role })} className="p-3 bg-blue-50 rounded-xl"><Edit3/></button><button onClick={() => { const todayKey = (() => { const t = new Date(); return t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate(); })(); const keyNum = (k) => { const m = String(k || '').split('_').map(Number); return m[0] * 10000 + m[1] * 100 + m[2]; }; const future = shifts.filter(x => x.empId === e.id && keyNum(x.key) >= todayKey && (!x.leaveType || x.leaveType === 'work')).length; showConfirm(future ? `⚠️ ${e.name} 還有 ${future} 天的班沒上。\n刪掉後，內網會看不到他，他也不能登入打卡。\n只有「離職」才需要刪除。確定要刪除 ${e.name} 嗎？` : `確定要刪除 ${e.name} 嗎？（只有離職才需要刪除）`, () => saveToCloudAndLocal('employee', e.id, null)); }} className="p-3 bg-red-50 rounded-xl text-red-500"><Trash2/></button></div>
+                          {isOwner ? <div className="flex gap-2"><button onClick={() => setHrForm({ id: e.id, name: e.name, type: e.type, role: e.role })} className="p-3 bg-blue-50 rounded-xl"><Edit3/></button><button onClick={() => { const todayKey = (() => { const t = new Date(); return t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate(); })(); const keyNum = (k) => { const m = String(k || '').split('_').map(Number); return m[0] * 10000 + m[1] * 100 + m[2]; }; const future = shifts.filter(x => x.empId === e.id && keyNum(x.key) >= todayKey && (!x.leaveType || x.leaveType === 'work')).length; showConfirm(future ? `⚠️ ${e.name} 還有 ${future} 天的班沒上。\n刪掉後，內網會看不到他，他也不能登入打卡。\n只有「離職」才需要刪除。確定要刪除 ${e.name} 嗎？` : `確定要刪除 ${e.name} 嗎？（只有離職才需要刪除）`, () => saveToCloudAndLocal('employee', e.id, null)); }} className="p-3 bg-red-50 rounded-xl text-red-500"><Trash2/></button></div> : <div className="text-sm text-slate-400">要修改或刪除請找老闆</div>}
                         </div>
                       ))}
                     </div>
