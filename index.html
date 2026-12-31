@@ -875,7 +875,7 @@
                       {fEmployees.map(e => (
                         <div key={e.id} className="p-5 border-2 rounded-2xl flex justify-between items-center shadow-sm">
                           <div><div className="text-xl font-black">{e.name} <span className="text-xs bg-blue-500 text-white px-2 py-1 rounded">{e.type}</span></div></div>
-                          <div className="flex gap-2"><button onClick={() => setHrForm({ id: e.id, name: e.name, type: e.type, role: e.role })} className="p-3 bg-blue-50 rounded-xl"><Edit3/></button><button onClick={() => showConfirm(`確定要刪除 ${e.name} 嗎？`, () => saveToCloudAndLocal('employee', e.id, null))} className="p-3 bg-red-50 rounded-xl text-red-500"><Trash2/></button></div>
+                          <div className="flex gap-2"><button onClick={() => setHrForm({ id: e.id, name: e.name, type: e.type, role: e.role })} className="p-3 bg-blue-50 rounded-xl"><Edit3/></button><button onClick={() => { const todayKey = (() => { const t = new Date(); return t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate(); })(); const keyNum = (k) => { const m = String(k || '').split('_').map(Number); return m[0] * 10000 + m[1] * 100 + m[2]; }; const future = shifts.filter(x => x.empId === e.id && keyNum(x.key) >= todayKey && (!x.leaveType || x.leaveType === 'work')).length; showConfirm(future ? `⚠️ ${e.name} 還有 ${future} 天的班沒上。\n刪掉後，內網會看不到他，他也不能登入打卡。\n只有「離職」才需要刪除。確定要刪除 ${e.name} 嗎？` : `確定要刪除 ${e.name} 嗎？（只有離職才需要刪除）`, () => saveToCloudAndLocal('employee', e.id, null)); }} className="p-3 bg-red-50 rounded-xl text-red-500"><Trash2/></button></div>
                         </div>
                       ))}
                     </div>
